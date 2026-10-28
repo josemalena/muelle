@@ -390,6 +390,34 @@ namespace Plank {
       return null;
     }
 
+    /**
+     * The window class of a Mac application running in Darling ("darling-<bundle id>", WM_CLASS class part), which
+     * org.mintmacos.AppsMac1 resolves to its .app and its icons. null for any other application.
+     */
+    public static string? get_darling_class (Bamf.Application app)
+    {
+      Array<uint32>? xids = get_xids (app);
+      if (xids == null)
+        return null;
+
+      error_trap_push ();
+
+      string? result = null;
+      for (var i = 0; i < xids.length && result == null; i++) {
+        unowned Wnck.Window window = get_wnck_window (xids.index (i));
+        if (window == null)
+          continue;
+
+        unowned string? klass = window.get_class_group_name ();
+        if (klass != null && klass.down ().has_prefix ("darling-"))
+          result = klass.down ();
+      }
+
+      error_trap_pop ();
+
+      return result;
+    }
+
     public static unowned Gdk.Pixbuf? get_app_icon (Bamf.Application app)
     {
       unowned Gdk.Pixbuf? pbuf = null;

@@ -28,6 +28,8 @@ namespace Plank {
     const uint ICON_UPDATE_DELAY = 200U;
 
     uint delayed_update_timer_id = 0U;
+    // the icon of a Mac application comes from org.mintmacos.AppsMac1 (the .icns PNGs), not from the window (_NET_WM_ICON is only 64 and 128 px)
+    bool mac_icon_loaded = false;
 
     internal TransientDockItem.with_application (Bamf.Application app)
     {
@@ -47,6 +49,9 @@ namespace Plank {
           // a Mac application in Darling has no .desktop: its windows name it (_DARLING_APP_NAME) and give the icon (_NET_WM_ICON)
           Text = WindowControl.get_darling_app_name (App) ?? App.get_name ();
           update_forced_pixbuf ();
+          var klass = WindowControl.get_darling_class (App);
+          if (klass != null)
+            load_mac_icon.begin (klass);
         } else {
           Prefs.Launcher = launcher;
           load_from_launcher ();
@@ -65,8 +70,44 @@ namespace Plank {
       }
     }
 
+    /**
+     * Asks org.mintmacos.AppsMac1.Resolver for the .app of a window class and takes its PNG nearest to (and not below) 256 px.
+     * The service makes the PNGs apart: while "iconos" comes empty it asks again, up to 6 times, one second apart.
+     */
+    async void load_mac_icon (string klass) {
+      for (var tries = 0; tries < 6; tries++) {
+        try {
+          var bus = yield Bus.get (BusType.SESSION);
+          var reply = yield bus.call ("org.mintmacos.AppsMac1", "/org/mintmacos/AppsMac1", "org.mintmacos.AppsMac1", "Resolver",
+                                      new Variant ("(s)", klass), new VariantType ("(a{sv})"), DBusCallFlags.NONE, 5000);
+          var icons = reply.get_child_value (0).lookup_value ("iconos", null);
+          string? best = null;
+          uint best_px = 0U;
+          for (size_t i = 0; icons != null && i < icons.n_children (); i++) {
+            var pair = icons.get_child_value (i);
+            var px = pair.get_child_value (0).get_uint32 ();
+            var good = best == null || (px >= 256U && (best_px < 256U || px < best_px)) || (best_px < 256U && px > best_px);
+            if (good) {
+              best = pair.get_child_value (1).get_string ();
+              best_px = px;
+            }
+          }
+          if (best != null) {
+            ForcePixbuf = new Gdk.Pixbuf.from_file (best);
+            mac_icon_loaded = true;
+            return;
+          }
+        } catch (Error e) {
+          return;
+        }
+
+        Timeout.add_seconds (1U, load_mac_icon.callback);
+        yield;
+      }
+    }
+
     void update_forced_pixbuf () {
-      if (delayed_update_timer_id > 0U)
+      if (delayed_update_timer_id > 0U || mac_icon_loaded)
         return;
 
       ForcePixbuf = WindowControl.get_app_icon (App);
@@ -77,7 +118,7 @@ namespace Plank {
       delayed_update_timer_id = Gdk.threads_add_timeout (ICON_UPDATE_DELAY, () => {
         delayed_update_timer_id = 0U;
 
-        if (App != null)
+        if (App != null && !mac_icon_loaded)
           ForcePixbuf = WindowControl.get_app_icon (App);
 
         return false;
