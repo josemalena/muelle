@@ -129,9 +129,9 @@ namespace Plank {
 
       add_without_signaling (element);
 
-      if (target != null && target != placeholder_item)
-        move_to (element, target);
-      else
+      // Muelle: si no puede ir en el lugar de target (el Finder o la Papelera, que están fijos), se queda donde lo
+      // puso add_without_signaling
+      if (target == null || target == placeholder_item || !move_to (element, target))
         update_visible_elements ();
 
       return true;
@@ -264,6 +264,8 @@ namespace Plank {
     protected virtual void update_visible_elements () {
       Logger.verbose ("DockContainer.update_visible_elements ()");
 
+      var reordered = keep_fixed_ends ();
+
       var old_items = new Gee.ArrayList<DockElement> ();
       old_items.add_all (visible_elements);
 
@@ -283,8 +285,72 @@ namespace Plank {
       if (visible_elements.size <= 0)
         visible_elements.add (placeholder_item);
 
-      if (added_items.size > 0 || removed_items.size > 0)
+      if (added_items.size > 0 || removed_items.size > 0) {
         elements_changed (added_items, removed_items);
+      } else if (reordered) {
+        // Los mismos elementos en otro orden: el dock solo se entera por positions_changed (y guarda dock-items)
+        var moved_items = new Gee.ArrayList<unowned DockElement> ();
+        foreach (var item in visible_elements)
+          moved_items.add (item);
+        positions_changed (moved_items);
+      }
+    }
+
+    // Muelle: el Finder y la Papelera están fijos, como en el Dock de la Mac. El Finder (el lanzador finder.dockitem)
+    // es siempre el primer ícono y la Papelera (docklet://trash) el último, digan lo que digan dock-items; no se
+    // arrastran ni se quitan del Dock, y nada se suelta antes del Finder ni después de la Papelera.
+    internal const string FINDER_DOCKITEM = "finder.dockitem";
+    internal const string TRASH_LAUNCHER = "docklet://trash";
+
+    /**
+     * Whether the given element is the Finder, always the first item.
+     */
+    internal static bool is_finder_item (DockElement element) {
+      unowned DockItem? item = (element as DockItem);
+      return item != null && !(item is TransientDockItem) && item.DockItemFilename == FINDER_DOCKITEM;
+    }
+
+    /**
+     * Whether the given element is the Trash docklet, always the last item.
+     */
+    internal static bool is_trash_item (DockElement element) {
+      unowned DockletItem? docklet = (element as DockletItem);
+      return docklet != null && docklet.Launcher == TRASH_LAUNCHER;
+    }
+
+    /**
+     * Whether the given element is the Finder or the Trash, which can't be moved or removed.
+     */
+    internal static bool is_fixed_item (DockElement element) {
+      return is_finder_item (element) || is_trash_item (element);
+    }
+
+    /**
+     * Puts the Finder first and the Trash last in this container, without signaling.
+     *
+     * @return whether anything moved
+     */
+    bool keep_fixed_ends () {
+      bool moved = false;
+
+      for (int i = 1; i < internal_elements.size; i++) {
+        if (is_finder_item (internal_elements[i])) {
+          move_element (internal_elements, i, 0);
+          moved = true;
+          break;
+        }
+      }
+
+      int last = internal_elements.size - 1;
+      for (int i = 0; i < last; i++) {
+        if (is_trash_item (internal_elements[i])) {
+          move_element (internal_elements, i, last);
+          moved = true;
+          break;
+        }
+      }
+
+      return moved;
     }
 
     /**
@@ -298,6 +364,11 @@ namespace Plank {
     public virtual bool move_to (DockElement move, DockElement target) {
       if (move == target)
         return true;
+
+      // Muelle: el Finder y la Papelera no se mueven, y nada toma su lugar (quedaría antes del Finder o después de
+      // la Papelera)
+      if (is_fixed_item (move) || is_fixed_item (target))
+        return false;
 
       int index_move, index_target;
 

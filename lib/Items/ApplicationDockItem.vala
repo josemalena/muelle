@@ -725,6 +725,9 @@ namespace Plank {
      * {@inheritDoc}
      */
     public override Gee.ArrayList<Gtk.MenuItem> get_menu_items () {
+      if (DockContainer.is_finder_item (this))
+        return get_finder_menu_items ();
+
       var items = new Gee.ArrayList<Gtk.MenuItem> ();
 
       unowned DefaultApplicationDockItemProvider? default_provider = (Container as DefaultApplicationDockItemProvider);
@@ -895,6 +898,90 @@ namespace Plank {
       }
 
       return items;
+    }
+
+    // Muelle: el menú del Finder en el Dock, en el orden del de macOS (foto de José, 15-11-2026). Primero las ventanas
+    // abiertas, con la ✓ en la del frente; después New Finder Window, New Smart Folder y Find…; Go to Folder… y
+    // Connect to Server…; y Show All Windows y Hide. Sin Options, Keep in Dock, Remove ni Quit: el Finder no se quita
+    // del Dock ni se cierra. Cada acción es la del .desktop que tiene ese Name (en X-Muelle-Actions o Actions=); la
+    // que el .desktop no trae sale apagada, salvo Hide, que Muelle sabe hacer (minimiza las ventanas). Un "" es un
+    // separador.
+    const string[] FINDER_MENU = {
+      "",
+      "New Finder Window", "New Smart Folder", "Find…",
+      "",
+      "Go to Folder…", "Connect to Server…",
+      "",
+      "Show All Windows", "Hide"
+    };
+
+    Gee.ArrayList<Gtk.MenuItem> get_finder_menu_items () {
+      var items = new Gee.ArrayList<Gtk.MenuItem> ();
+      var event_time = Gtk.get_current_event_time ();
+
+      if (is_running ()) {
+        unowned DefaultApplicationDockItemProvider? default_provider = (Container as DefaultApplicationDockItemProvider);
+        bool bring_to_current = Helpers.bring_to_current_workspace (default_provider);
+
+        var window_list = get_window_list ();
+        var front = front_window (window_list);
+
+        foreach (var window in window_list) {
+          var window_name = Helpers.truncate_middle (shorten_window_name (window.get_name ()), MAX_WINDOW_NAME_LENGTH);
+
+          var window_item = new Gtk.CheckMenuItem.with_label (window_name);
+          window_item.active = (window == front);
+          window_item.activate.connect (() => WindowControl.focus_window (window, event_time, bring_to_current));
+          items.add (window_item);
+        }
+      }
+
+      foreach (unowned string label in FINDER_MENU) {
+        if (label == "") {
+          // sin dobles ni al principio
+          if (items.size > 0 && !(items[items.size - 1] is Gtk.SeparatorMenuItem))
+            items.add (new Gtk.SeparatorMenuItem ());
+          continue;
+        }
+
+        var item = new Gtk.MenuItem.with_label (label);
+        var action = (actions_map.has_key (label) ? actions_map.get (label) : null);
+        if (action != null) {
+          var values = action.split (";;");
+          item.activate.connect (() => launch_action (values[0], values[2]));
+        } else if (label == "Hide") {
+          item.sensitive = is_running ();
+          item.activate.connect (() => {
+            if (App != null)
+              WindowControl.minimize (App);
+          });
+        } else {
+          item.sensitive = false;
+        }
+        items.add (item);
+      }
+
+      return items;
+    }
+
+    // The window at the front among the given ones: the highest in the window manager's stacking order, as the ✓ of
+    // the macOS Dock marks the front window even when the application isn't active
+    Bamf.Window? front_window (Gee.ArrayList<Bamf.Window> windows) {
+      Bamf.Window? front = null;
+      int front_index = -1;
+
+      int index = 0;
+      foreach (unowned Wnck.Window wnck_window in WindowControl.get_wnck_screen ().get_windows_stacked ()) {
+        foreach (var window in windows) {
+          if (window.get_xid () == wnck_window.get_xid () && index > front_index) {
+            front = window;
+            front_index = index;
+          }
+        }
+        index++;
+      }
+
+      return front;
     }
 
     /**

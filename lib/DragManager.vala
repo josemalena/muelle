@@ -241,6 +241,10 @@ namespace Plank {
       if (RepositionMode)
         DragItem = null;
 
+      // El Finder y la Papelera no se arrastran: así ni se mueven ni se quitan del dock
+      if (DragItem != null && DockContainer.is_fixed_item (DragItem))
+        DragItem = null;
+
       if (DragItem == null) {
         Gdk.drag_abort (context, Gtk.get_current_event_time ());
         return;
@@ -349,7 +353,7 @@ namespace Plank {
       if (!drag_canceled && DragItem != null) {
         hide_manager.update_hovered ();
         if (!hide_manager.Hovered || drop_on_trash) {
-          if (DragItem.can_be_removed ()) {
+          if (DragItem.can_be_removed () && !DockContainer.is_fixed_item (DragItem)) {
             // Remove from dock
             unowned ApplicationDockItem? app_item = (DragItem as ApplicationDockItem);
             if (app_item == null || !(app_item.is_running () || app_item.has_unity_info ())) {

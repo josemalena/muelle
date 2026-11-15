@@ -30,6 +30,7 @@ namespace PlankTests {
 
     Test.add_func ("/Items/DockItemProvider/basics", items_dockitemprovider);
     Test.add_func ("/Items/DockItemProvider/signals", items_dockitemprovider_signals);
+    Test.add_func ("/Items/DockItemProvider/fixed_ends", items_dockitemprovider_fixed_ends);
 
     Test.add_func ("/Items/ItemFactory/duplicates", items_itemfactory_duplicates);
   }
@@ -277,6 +278,78 @@ Exec=true --unity
 
   void itemprovider_state_cb () {
     items_triggered = true;
+  }
+
+  // Muelle: un ícono cualquiera con su archivo .dockitem, y uno que hace de Papelera (docklet://trash) sin cargar
+  // el módulo instalado
+  class TestFileBackedItem : DockItem {
+    public TestFileBackedItem (File file) {
+      Object (Prefs : new DockItemPreferences.with_file (file));
+    }
+
+    public override bool is_valid () {
+      return true;
+    }
+  }
+
+  class TestTrashItem : DockletItem {
+    public TestTrashItem (File file) {
+      Object (Prefs : new DockItemPreferences.with_file (file));
+      Prefs.Launcher = "docklet://trash";
+    }
+  }
+
+  void assert_order (DockContainer container, DockElement[] expected) {
+    assert (container.Elements.size == expected.length);
+    assert (container.VisibleElements.size == expected.length);
+    for (int i = 0; i < expected.length; i++) {
+      assert (container.Elements[i] == expected[i]);
+      assert (container.VisibleElements[i] == expected[i]);
+    }
+  }
+
+  // Muelle: el Finder (finder.dockitem) siempre va primero y la Papelera siempre al final, digan lo que digan
+  // dock-items, y ningún movimiento los saca de ahí
+  void items_dockitemprovider_fixed_ends () {
+    var dir = Paths.AppConfigFolder.get_child ("test_fixed_ends-" + GLib.get_real_time ().to_string ());
+    Paths.ensure_directory_exists (dir);
+    var app_uri = File.new_for_path (Config.DATA_DIR + "/test.desktop").get_uri ();
+
+    var finder = new TestFileBackedItem (dir.get_child ("finder.dockitem"));
+    finder.Prefs.Launcher = app_uri;
+    var trash = new TestTrashItem (dir.get_child ("trash.dockitem"));
+    var a = new TestFileBackedItem (dir.get_child ("a.dockitem"));
+    var b = new TestFileBackedItem (dir.get_child ("b.dockitem"));
+    var c = new TestFileBackedItem (dir.get_child ("c.dockitem"));
+    var d = new TestFileBackedItem (dir.get_child ("d.dockitem"));
+
+    var provider = new DockItemProvider ();
+
+    // Cargados en desorden, como un dock-items que no los trae en su lugar
+    provider.add (a);
+    provider.add (trash);
+    provider.add (finder);
+    provider.add (b);
+    assert_order (provider, { finder, a, b, trash });
+
+    // Un ícono nuevo no queda después de la Papelera
+    provider.add (c);
+    assert_order (provider, { finder, a, b, c, trash });
+
+    // Ni el Finder ni la Papelera se mueven, y nada toma su lugar
+    assert (!provider.move_to (finder, b));
+    assert (!provider.move_to (trash, a));
+    assert (!provider.move_to (a, finder));
+    assert (!provider.move_to (c, trash));
+    assert_order (provider, { finder, a, b, c, trash });
+
+    // Los demás sí se mueven entre los dos
+    assert (provider.move_to (c, a));
+    assert_order (provider, { finder, c, a, b, trash });
+
+    // Soltado sobre el Finder no queda antes de él
+    provider.add (d, finder);
+    assert_order (provider, { finder, c, a, b, d, trash });
   }
 
   // Stands in for the separator docklet, so the test does not load the
