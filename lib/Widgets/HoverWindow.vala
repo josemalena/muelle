@@ -25,6 +25,18 @@ namespace Plank {
   public class HoverWindow : Gtk.Window {
     const int PADDING = 10;
 
+    // Muelle: la etiqueta del Dock de Monterey (foto de José, 16-11-2026, una Mac con Monterey): un globo redondeado
+    // con una puntita hacia el ícono, claro con letra oscura (oscuro con letra clara en Dark). Las medidas salen de la
+    // foto, proporcionales a un ícono de ~50 pt: hipótesis hasta medirlo en una captura (lista del lunes).
+    const int RADIO = 6;
+    const int PUNTA_ANCHO = 14;
+    const int PUNTA_ALTO = 7;
+    const int MARGEN_LADOS = 12;
+    const int MARGEN_ARRIBA = 4;
+
+    Gtk.PositionType lado = Gtk.PositionType.BOTTOM;
+    Gtk.CssProvider? css = null;
+
     static construct
     {
       set_accessible_role (Atk.Role.TOOL_TIP);
@@ -49,16 +61,44 @@ namespace Plank {
       init_tooltip_window (this);
 
       box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-      box.set_margin_start (6);
-      box.set_margin_end (6);
-      box.set_margin_top (6);
-      box.set_margin_bottom (6);
       add (box);
       box.show ();
 
       label = new Gtk.Label (null);
       label.set_line_wrap (true);
       box.pack_start (label, false, false, 0);
+      poner_margenes ();
+    }
+
+    /** El espacio de la puntita va del lado del Dock; el resto es el margen del globo. */
+    void poner_margenes () {
+      box.set_margin_start (MARGEN_LADOS + (lado == Gtk.PositionType.RIGHT ? PUNTA_ALTO : 0));
+      box.set_margin_end (MARGEN_LADOS + (lado == Gtk.PositionType.LEFT ? PUNTA_ALTO : 0));
+      box.set_margin_top (MARGEN_ARRIBA + (lado == Gtk.PositionType.TOP ? PUNTA_ALTO : 0));
+      box.set_margin_bottom (MARGEN_ARRIBA + (lado == Gtk.PositionType.BOTTOM ? PUNTA_ALTO : 0));
+    }
+
+    /** Claro u oscuro según el tema GTK (Samana-Oscuro, Constanza-Oscuro… o prefer-dark). */
+    bool oscuro () {
+      var s = Gtk.Settings.get_default ();
+      if (s == null)
+        return false;
+      var tema = s.gtk_theme_name ?? "";
+      return s.gtk_application_prefer_dark_theme || "Oscuro" in tema || "dark" in tema.down ();
+    }
+
+    void poner_letra () {
+      var color = oscuro () ? "#ffffff" : "#1d1d1f";
+      var texto = "label { font-family: \".SF NS\", \"Inter\", sans-serif; font-size: 13px; color: %s; text-shadow: none; }".printf (color);
+      if (css == null) {
+        css = new Gtk.CssProvider ();
+        label.get_style_context ().add_provider (css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 10);
+      }
+      try {
+        css.load_from_data (texto, -1);
+      } catch (Error e) {
+        warning (e.message);
+      }
     }
 
     /**
@@ -79,6 +119,13 @@ namespace Plank {
       } else {
         monitor = monitor_at_point.get_workarea ();
       }
+
+      if (lado != position) {
+        lado = position;
+        poner_margenes ();
+      }
+      poner_letra ();
+      queue_resize ();
 
       // realize and show the window early to have current allocation-dimensions
       // this is also needed for being able to move override-redirect windows
@@ -130,9 +177,49 @@ namespace Plank {
      * {@inheritDoc}
      */
     public override bool draw (Cairo.Context cr) {
-      draw_tooltip_window (this, cr);
+      var w = get_allocated_width ();
+      var h = get_allocated_height ();
+      if (!get_screen ().is_composited ()) {
+        // Sin compositor no hay transparencia: el globo de antes, con la forma de la ventana.
+        draw_tooltip_window (this, cr);
+        return base.draw (cr);
+      }
+      cr.save ();
+      cr.set_operator (Cairo.Operator.CLEAR);
+      cr.paint ();
+      cr.restore ();
+      shape_combine_region (null);
+
+      trazar_globo (cr, 0.5, 0.5, w - 1.0, h - 1.0);
+      if (oscuro ())
+        cr.set_source_rgba (0.16, 0.16, 0.17, 0.92);
+      else
+        cr.set_source_rgba (0.93, 0.93, 0.94, 0.92);
+      cr.fill_preserve ();
+      cr.set_line_width (1.0);
+      cr.set_source_rgba (0, 0, 0, oscuro () ? 0.55 : 0.16);
+      cr.stroke ();
 
       return base.draw (cr);
+    }
+
+    /** El globo: un rectángulo redondeado con la puntita en el medio del lado que da al Dock. */
+    void trazar_globo (Cairo.Context cr, double x, double y, double w, double h) {
+      double ab = lado == Gtk.PositionType.BOTTOM ? PUNTA_ALTO : 0, ar = lado == Gtk.PositionType.TOP ? PUNTA_ALTO : 0;
+      double iz = lado == Gtk.PositionType.RIGHT ? PUNTA_ALTO : 0, de = lado == Gtk.PositionType.LEFT ? PUNTA_ALTO : 0;
+      double x0 = x + iz, y0 = y + ar, x1 = x + w - de, y1 = y + h - ab;
+      double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0, m = PUNTA_ANCHO / 2.0;
+      cr.new_path ();
+      cr.move_to (x0 + RADIO, y0);
+      if (ar > 0) { cr.line_to (cx - m, y0); cr.line_to (cx, y); cr.line_to (cx + m, y0); }
+      cr.arc (x1 - RADIO, y0 + RADIO, RADIO, -Math.PI / 2, 0);
+      if (de > 0) { cr.line_to (x1, cy - m); cr.line_to (x + w, cy); cr.line_to (x1, cy + m); }
+      cr.arc (x1 - RADIO, y1 - RADIO, RADIO, 0, Math.PI / 2);
+      if (ab > 0) { cr.line_to (cx + m, y1); cr.line_to (cx, y + h); cr.line_to (cx - m, y1); }
+      cr.arc (x0 + RADIO, y1 - RADIO, RADIO, Math.PI / 2, Math.PI);
+      if (iz > 0) { cr.line_to (x0, cy + m); cr.line_to (x, cy); cr.line_to (x0, cy - m); }
+      cr.arc (x0 + RADIO, y0 + RADIO, RADIO, Math.PI, 3 * Math.PI / 2);
+      cr.close_path ();
     }
   }
 

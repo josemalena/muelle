@@ -304,8 +304,9 @@ namespace Plank {
         color = (IndicatorStyle == IndicatorStyleType.LEGACY ? get_styled_color () : IndicatorColor);
         color.add_hue (UrgentHueShift);
         color.set_sat (0.6);
-      } else if ((item_state & ItemState.ACTIVE) != 0) {
-        // La app activa lleva el punto en el color de acento del tema (sin sombra detrás del ícono).
+      } else if ((item_state & ItemState.ACTIVE) != 0 && IndicatorStyle != IndicatorStyleType.DOT) {
+        // La app activa lleva el punto en el color de acento del tema (sin sombra detrás del ícono). Con el punto de macOS
+        // (DOT) no: en Monterey es el mismo punto oscuro para todas, al frente o no (foto de José, 16-11-2026).
         color = get_accent_color ();
       } else {
         if (IndicatorStyle == IndicatorStyleType.LEGACY) {
