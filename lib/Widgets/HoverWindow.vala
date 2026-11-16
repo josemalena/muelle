@@ -23,16 +23,18 @@ namespace Plank {
    * This window floats outside (but near) the dock.
    */
   public class HoverWindow : Gtk.Window {
-    const int PADDING = 10;
+    // Muelle: la punta del globo queda ~9 px sobre la placa del Dock, que empieza ~3 px sobre el ícono (Samaná).
+    const int PADDING = 12;
 
-    // Muelle: la etiqueta del Dock de Monterey (foto de José, 16-11-2026, una Mac con Monterey): un globo redondeado
-    // con una puntita hacia el ícono, claro con letra oscura (oscuro con letra clara en Dark). Las medidas salen de la
-    // foto, proporcionales a un ícono de ~50 pt: hipótesis hasta medirlo en una captura (lista del lunes).
-    const int RADIO = 6;
-    const int PUNTA_ANCHO = 14;
-    const int PUNTA_ALTO = 7;
-    const int MARGEN_LADOS = 12;
-    const int MARGEN_ARRIBA = 4;
+    // Muelle: la etiqueta del Dock de Monterey, medida en la iMac con Monterey 12.7.6 a 1x (16-11-2026,
+    // capturas-20261116/dock-*): un globo de 28 px de alto con esquinas de 5, la puntita de 16×8 centrada hacia el ícono,
+    // 14 px de margen a los lados del texto (13 px, casi negro en claro, blanco en oscuro). En claro, blanco translúcido con
+    // un borde oscuro tenue; en oscuro, gris oscuro translúcido con borde negro y una línea clara por dentro.
+    const int RADIO = 5;
+    const int PUNTA_ANCHO = 16;
+    const int PUNTA_ALTO = 8;
+    const int MARGEN_LADOS = 14;
+    const int MARGEN_ARRIBA = 6;
 
     Gtk.PositionType lado = Gtk.PositionType.BOTTOM;
     Gtk.CssProvider? css = null;
@@ -88,7 +90,7 @@ namespace Plank {
     }
 
     void poner_letra () {
-      var color = oscuro () ? "#ffffff" : "#1d1d1f";
+      var color = oscuro () ? "#ffffff" : "rgba(0, 0, 0, 0.88)";
       var texto = "label { font-family: \".SF NS\", \"Inter\", sans-serif; font-size: 13px; color: %s; text-shadow: none; }".printf (color);
       if (css == null) {
         css = new Gtk.CssProvider ();
@@ -190,15 +192,22 @@ namespace Plank {
       cr.restore ();
       shape_combine_region (null);
 
+      var negro = oscuro ();
       trazar_globo (cr, 0.5, 0.5, w - 1.0, h - 1.0);
-      if (oscuro ())
-        cr.set_source_rgba (0.16, 0.16, 0.17, 0.92);
+      if (negro)
+        cr.set_source_rgba (0.13, 0.13, 0.14, 0.62);
       else
-        cr.set_source_rgba (0.93, 0.93, 0.94, 0.92);
+        cr.set_source_rgba (1, 1, 1, 0.64);
       cr.fill_preserve ();
       cr.set_line_width (1.0);
-      cr.set_source_rgba (0, 0, 0, oscuro () ? 0.55 : 0.16);
+      cr.set_source_rgba (0, 0, 0, negro ? 0.85 : 0.18);
       cr.stroke ();
+      if (negro) {
+        // La línea clara de adentro del globo oscuro.
+        trazar_globo (cr, 1.5, 1.5, w - 3.0, h - 3.0);
+        cr.set_source_rgba (1, 1, 1, 0.18);
+        cr.stroke ();
+      }
 
       return base.draw (cr);
     }
