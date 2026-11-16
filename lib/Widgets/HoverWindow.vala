@@ -23,8 +23,8 @@ namespace Plank {
    * This window floats outside (but near) the dock.
    */
   public class HoverWindow : Gtk.Window {
-    // Muelle: la punta del globo queda ~9 px sobre la placa del Dock, que empieza ~3 px sobre el ícono (Samaná).
-    const int PADDING = 12;
+    // Muelle: la punta del globo queda a ~9 px de la placa del Dock, como en Monterey (medido en Xvfb: con 12 quedaba a 14).
+    const int PADDING = 7;
 
     // Muelle: la etiqueta del Dock de Monterey, medida en la iMac con Monterey 12.7.6 a 1x (16-11-2026,
     // capturas-20261116/dock-*): un globo de 28 px de alto con esquinas de 5, la puntita de 16×8 centrada hacia el ícono,
