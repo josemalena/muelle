@@ -61,6 +61,8 @@ namespace Plank {
     construct
     {
       init_tooltip_window (this);
+      // Solo este globo: la vista previa de ventanas (PreviewWindow) sigue con el tooltip del tema.
+      get_style_context ().add_class ("muelle-globo");
 
       box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
       add (box);
@@ -91,10 +93,12 @@ namespace Plank {
 
     void poner_letra () {
       var color = oscuro () ? "#ffffff" : "rgba(0, 0, 0, 0.88)";
-      var texto = "label { font-family: \".SF NS\", \"Inter\", sans-serif; font-size: 13px; color: %s; text-shadow: none; }".printf (color);
+      // El relleno y el borde del tooltip del tema GTK no cuentan: el globo es nuestro y sus medidas, las de arriba.
+      var texto = ("tooltip.muelle-globo, tooltip.muelle-globo * { padding: 0; margin: 0; border: none; box-shadow: none; background: none; min-height: 0; }\n" +
+                   "tooltip.muelle-globo label { font-family: \".SF NS\", \"Inter\", sans-serif; font-size: 13px; color: %s; text-shadow: none; }").printf (color);
       if (css == null) {
         css = new Gtk.CssProvider ();
-        label.get_style_context ().add_provider (css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 10);
+        Gtk.StyleContext.add_provider_for_screen (get_screen (), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 10);
       }
       try {
         css.load_from_data (texto, -1);
